@@ -142,7 +142,7 @@ public final class WirelessActivity extends Activity {
             return insets;
         });
 
-        message(getPreferences(MODE_PRIVATE).getBoolean("paired", false) ? "本机已完成配对，可直接点「激活后台助手」。" : "首次使用请先完成下方本机配对。");
+        message(getSharedPreferences("wireless", MODE_PRIVATE).getBoolean("paired", false) ? "本机已完成配对，可直接点「激活后台助手」。" : "首次使用请先完成下方本机配对。");
     }
 
     @Override protected void onResume() {
@@ -207,7 +207,7 @@ public final class WirelessActivity extends Activity {
                 worker = null;
                 setButtonsEnabled(true);
                 if (success) {
-                    getPreferences(MODE_PRIVATE).edit().putBoolean("paired", true).apply();
+                    getSharedPreferences("wireless", MODE_PRIVATE).edit().putBoolean("paired", true).apply();
                     code.setText("");
                     pairPort.setText("");
                 }

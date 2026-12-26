@@ -144,6 +144,10 @@ public final class MainActivity extends Activity {
     private int bottomInset;
     private long resumedAt;
     private final Runnable checkConnection = this::render;
+    private volatile boolean helperAlive = true;
+    private volatile boolean helperProbeRunning;
+    private long helperProbedAt;
+    private boolean autoHelperTried;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -528,6 +532,8 @@ public final class MainActivity extends Activity {
         if (aurora != null) aurora.setRunning(true);
         if (heroPrism != null) heroPrism.setRunning(true);
         ParcelAccess.observe(this::render);
+        autoHelperTried = false;
+        requestHelperProbe(true);
         render();
         handleAutoScanIntent(getIntent());
     }
@@ -733,6 +739,8 @@ public final class MainActivity extends Activity {
         }
         boolean xiaomi = "Xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER);
         boolean helperDown = connected && !busy && HelperConnection.NOT_RUNNING.equals(message);
+        if (helperDown) helperAlive = false;
+        if (connected && !busy && !helperAlive) requestHelperProbe(false);
         helperSetup.setVisibility(helperDown ? View.VISIBLE : View.GONE);
         backgroundSetup.setVisibility(xiaomi && !connected && !waiting ? View.VISIBLE : View.GONE);
 
@@ -831,11 +839,13 @@ public final class MainActivity extends Activity {
             action.run();
         });
         // 无障碍已开、助手未运行时，若之前已完成无线配对，自动静默拉起一次
-        if (connected && (helperDown || helperMissing()) && !busy && !autoActivating
+        if (connected && (helperDown || helperMissing()) && !busy && !autoActivating && !autoHelperTried
             && getSharedPreferences("wireless", MODE_PRIVATE).getBoolean("paired", false)) {
             autoActivating = true;
+            autoHelperTried = true;
             new Thread(() -> {
                 tryAutoActivateHelper();
+                helperAlive = probeHelper();
                 autoActivating = false;
                 runOnUiThread(this::render);
             }, "JuYiAutoHelper").start();
@@ -843,12 +853,33 @@ public final class MainActivity extends Activity {
     }
 
     private boolean helperMissing() {
-        try {
-            java.net.Socket s = new java.net.Socket();
+        return !helperAlive;
+    }
+
+    /** Local socket probe must never run on the main thread; NetworkOnMainThreadException would look like "missing". */
+    private static boolean probeHelper() {
+        try (java.net.Socket s = new java.net.Socket()) {
             s.connect(new java.net.InetSocketAddress("127.0.0.1", ShellHelper.PORT), 350);
-            s.close();
+            return true;
+        } catch (Exception e) {
             return false;
-        } catch (Exception e) { return true; }
+        }
+    }
+
+    private void requestHelperProbe(boolean force) {
+        if (helperProbeRunning) return;
+        long now = SystemClock.uptimeMillis();
+        if (!force && now - helperProbedAt < 2000) return;
+        helperProbeRunning = true;
+        helperProbedAt = now;
+        new Thread(() -> {
+            boolean alive = probeHelper();
+            helperProbeRunning = false;
+            if (alive != helperAlive) {
+                helperAlive = alive;
+                runOnUiThread(() -> { if (!isDestroyed()) render(); });
+            }
+        }, "JuYiHelperProbe").start();
     }
 
     private void onGuideActivateHelper() {
@@ -857,10 +888,12 @@ public final class MainActivity extends Activity {
             guideAction.setEnabled(false);
             new Thread(() -> {
                 tryAutoActivateHelper();
+                boolean missing = !probeHelper();
+                helperAlive = !missing;
                 runOnUiThread(() -> {
                     guideAction.setEnabled(true);
                     render();
-                    if (helperMissing()) startActivity(new Intent(this, WirelessActivity.class));
+                    if (missing) startActivity(new Intent(this, WirelessActivity.class));
                 });
             }, "JuYiGuideHelper").start();
         } else {
