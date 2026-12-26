@@ -1,0 +1,31 @@
+# Gradle & Android build outputs
+.gradle/
+build/
+app/build/
+local.properties
+keystore.properties
+signing.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jks
+*.keystore
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local machine scripts, QA captures & scratch probes
+Build.ps1
+bootstrap-lf.sh
+device-test.py
+pdd-inspect.py
+ui-qa/
+references/
+
+# Unused legacy asset
+app/src/main/res/drawable-nodpi/glass_parcel.png

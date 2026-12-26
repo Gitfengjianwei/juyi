@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">聚驿</string>
+    <string name="app_purpose">全平台取件聚合</string>
+    <string name="accessibility_description">点击刷新后，在所选购物应用的订单页查找物流状态和取件码，并在本机显示结果。</string>
+</resources>
