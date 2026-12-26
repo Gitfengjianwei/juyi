@@ -41,6 +41,28 @@ gradle :app:assembleRelease
 - 仅在个人自用设备上使用，请遵守各平台服务条款；因使用产生的账号或设备风险由使用者自行承担。
 - 本仓库只存放公开源码与发行说明，不包含任何用户订单数据、签名证书或访问令牌。
 
+## 自动构建与发版（GitHub Actions）
+
+仓库内置工作流 [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` tag 或在 Actions 页面手动运行 `Build and Release APK` 时，自动编译 release APK 并创建 GitHub Release、上传 `juyi-<版本>.apk` 附件；Release 正文自动写入 `versionCode:` 与 `sha256:`，供 App 检查更新使用。
+
+使用前需在仓库 **Settings → Secrets and variables → Actions** 添加 4 个 Repository secrets（不会出现在源码或日志中）：
+
+| Secret 名称 | 内容 |
+|---|---|
+| `JUYI_KEYSTORE_BASE64` | `juyi-release.jks` 的 Base64 文本（单行） |
+| `JUYI_KEYSTORE_PASSWORD` | `keystore.properties` 里的 `storePassword` |
+| `JUYI_KEY_ALIAS` | `keystore.properties` 里的 `keyAlias` |
+| `JUYI_KEY_PASSWORD` | `keystore.properties` 里的 `keyPassword` |
+
+发版流程：
+
+1. 修改 `app/build.gradle` 中的 `versionCode`（必须递增）和 `versionName`；
+2. 提交并推送到 `main`；
+3. 创建并推送 tag，例如 `git tag v1.3.1 && git push origin v1.3.1`（或在 Actions 页面手动 Run workflow）；
+4. 等待工作流完成，Releases 会出现 `v1.3.1` 及 APK 附件；手机端「检查更新」即可发现。
+
+> 只有仓库源码没有 Release 附件时，App 的检查更新会提示「未找到 Release」。
+
 ## License
 
 MIT，详见 [LICENSE](LICENSE)。原始版权归 [lixia051/tianji-pickup](https://github.com/lixia051/tianji-pickup) 作者所有；二次修改部分同样以 MIT 发布。
