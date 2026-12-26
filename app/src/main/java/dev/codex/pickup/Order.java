@@ -29,14 +29,14 @@ record Order(String title, String date, String price, State state, String code, 
         return new JSONObject().put("title", title).put("date", date).put("price", price)
             .put("state", state.name()).put("code", code).put("logistics", logistics)
             .put("carrier", carrier).put("trackingNo", trackingNo).put("contactPhone", contactPhone)
-            .put("recipient", recipient).put("recipientPhone", recipientPhone);
+            .put("recipient", recipient).put("recipientPhone", PhoneInfo.canonicalRecipientPhone(recipientPhone));
     }
 
     static Order fromJson(JSONObject json) {
         return new Order(json.optString("title"), json.optString("date"), json.optString("price"),
             State.valueOf(json.optString("state", "UNKNOWN")), json.optString("code"), json.optString("logistics"),
             json.optString("carrier"), json.optString("trackingNo"), json.optString("contactPhone"),
-            json.optString("recipient"), json.optString("recipientPhone"));
+            json.optString("recipient"), PhoneInfo.canonicalRecipientPhone(json.optString("recipientPhone")));
     }
 
     record Station(String name, String address, String tel) {

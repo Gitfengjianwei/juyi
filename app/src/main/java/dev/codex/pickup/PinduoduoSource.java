@@ -247,12 +247,17 @@ final class PinduoduoSource implements ScanSource {
                 String address = section.stream().map(ScreenText::text).filter(text -> !text.equals(station))
                     .filter(text -> text.length() < 65 && ADDRESS.matcher(text).find())
                     .map(PinduoduoSource::logisticsText).findFirst().orElse("");
-                stations.put(code, new Order.Station(station, address));
+                stations.put(code, new Order.Station(station, address, PhoneInfo.extractStationPhone(screen)));
             }
         } else {
             code = "";
         }
-        return new Order(original.title(), original.date(), original.price(), state, code, details);
+        PhoneInfo.Recipient recipientInfo = PhoneInfo.extractRecipient(screen);
+        String courierPhone = PhoneInfo.extractCourierPhone(screen);
+        return new Order(original.title(), original.date(), original.price(), state, code, details,
+            original.carrier(), original.trackingNo(), courierPhone,
+            recipientInfo.name().isEmpty() ? original.recipient() : recipientInfo.name(),
+            recipientInfo.phone().isEmpty() ? original.recipientPhone() : recipientInfo.phone());
     }
 
     private static boolean hasPersonalAddress(String text) {

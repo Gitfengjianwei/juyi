@@ -30,10 +30,12 @@ final class MaicaiSource implements ScanSource {
 
         List<PickupEntry> direct = extractPickups(screen);
         if (!direct.isEmpty()) {
+            PhoneInfo.Recipient recipientInfo = PhoneInfo.extractRecipient(screen);
             for (PickupEntry entry : direct) {
                 if (merged.containsKey(entry.code())) continue;
                 String title = findGoodsTitle(screen, entry).orElse("多多买菜提货单");
-                merged.put(entry.code(), new Order(title, "", "", Order.State.PICKUP, entry.code(), "多多买菜 · 出示提货码核销"));
+                merged.put(entry.code(), new Order(title, "", "", Order.State.PICKUP, entry.code(), "多多买菜 · 出示提货码核销",
+                    "", "", "", recipientInfo.name(), recipientInfo.phone()));
                 Order.Station station = findStation(screen, entry);
                 if (station != null) stations.put(entry.code(), station);
             }
@@ -71,7 +73,9 @@ final class MaicaiSource implements ScanSource {
             PickupEntry entry = entries.get(0);
             if (!merged.containsKey(entry.code())) {
                 String title = findGoodsTitle(detail, entry).orElse(listTitle.isEmpty() ? "多多买菜提货单" : listTitle);
-                merged.put(entry.code(), new Order(title, "", "", Order.State.PICKUP, entry.code(), "多多买菜 · 出示提货码核销"));
+                PhoneInfo.Recipient recipientInfo = PhoneInfo.extractRecipient(detail);
+                merged.put(entry.code(), new Order(title, "", "", Order.State.PICKUP, entry.code(), "多多买菜 · 出示提货码核销",
+                    "", "", "", recipientInfo.name(), recipientInfo.phone()));
                 Order.Station station = findStation(detail, entry);
                 if (station != null) stations.put(entry.code(), station);
             }

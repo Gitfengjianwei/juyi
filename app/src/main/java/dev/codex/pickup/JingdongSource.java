@@ -296,12 +296,15 @@ final class JingdongSource implements ScanSource {
     private static Order parseDetail(Order original, List<ScreenText> lines, Map<String, Order.Station> stations) {
         Order.State state = stateOfScreen(lines);
         if (state == Order.State.UNKNOWN) state = original.state();
+        PhoneInfo.Recipient recipientInfo = PhoneInfo.extractRecipient(lines);
+        String courierPhone = PhoneInfo.extractCourierPhone(lines);
         String update = lines.stream().filter(line -> state(line.text()) != Order.State.UNKNOWN)
             .min(Comparator.comparingInt(ScreenText::y))
             .map(line -> clean(line.text())).orElse(original.logistics());
 
         if (state != Order.State.PICKUP) {
-            return new Order(original.title(), original.date(), original.price(), state, "", update);
+            return new Order(original.title(), original.date(), original.price(), state, "", update,
+                original.carrier(), original.trackingNo(), courierPhone, recipientInfo.name(), recipientInfo.phone());
         }
 
         String code = original.code();
@@ -327,11 +330,12 @@ final class JingdongSource implements ScanSource {
                 .map(line -> clean(line.text())).orElse("");
         }
         if (!code.isEmpty() && !stationName.isEmpty()) {
-            stations.put(code, new Order.Station(stationName, address));
+            stations.put(code, new Order.Station(stationName, address, PhoneInfo.extractStationPhone(lines)));
         } else if (!code.isEmpty() && original.logistics().length() > 0) {
             update = original.logistics();
         }
-        return new Order(original.title(), original.date(), original.price(), Order.State.PICKUP, code, update);
+        return new Order(original.title(), original.date(), original.price(), Order.State.PICKUP, code, update,
+            original.carrier(), original.trackingNo(), courierPhone, recipientInfo.name(), recipientInfo.phone());
     }
 
     private static Order.State stateOfScreen(List<ScreenText> lines) {

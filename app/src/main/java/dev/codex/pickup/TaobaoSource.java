@@ -122,9 +122,7 @@ final class TaobaoSource implements ScanSource {
                                 detail.logistics().isEmpty() ? o.logistics() : detail.logistics(),
                                 detail.carrier().isEmpty() ? o.carrier() : detail.carrier(),
                                 detail.trackingNo().isEmpty() ? o.trackingNo() : detail.trackingNo(),
-                                detail.contactPhone().isEmpty() ? o.contactPhone() : detail.contactPhone(),
-                                detail.recipient().isEmpty() ? o.recipient() : detail.recipient(),
-                                detail.recipientPhone().isEmpty() ? o.recipientPhone() : detail.recipientPhone()));
+                                detail.contactPhone(), detail.recipient(), detail.recipientPhone()));
                             break;
                         }
                     }
@@ -500,7 +498,7 @@ final class TaobaoSource implements ScanSource {
     private static final Pattern CARRIER_NAME = Pattern.compile("(?:韵达快递|申通快递|圆通速递|中通快递|极兔速递|德邦快递|京东物流|菜鸟速递|邮政快递包裹|中国邮政|顺丰速运|顺丰|圆通|中通|申通|韵达|极兔|京东|德邦|菜鸟|邮政|EMS|百世|天天|跨越|安能|丰网|丹鸟|宅急送|优速|全峰|国通|速尔|信丰|中铁|民航)");
 
     private static Detail parseDetail(List<ScreenText> screen, List<ScreenText> original, String expected) {
-        String carrier = "", trackingNo = "", contactPhone = "", courierPhone = "", recipient = "", recipientPhone = "", logistics = "";
+        String carrier = "", trackingNo = "", logistics = "";
 
         // 1) carrier + number line (e.g. 韵达快递 4312345678901)
         for (ScreenText line : screen) {
@@ -515,50 +513,18 @@ final class TaobaoSource implements ScanSource {
             if (carrier.isEmpty()) carrier = name;
             String digits = rest.replaceAll("[^0-9A-Za-z*＊-]", "");
             if (trackingNo.isEmpty() && digits.length() >= 9 && digits.matches("[0-9A-Za-z]+") && !isPhoneLike(digits)) trackingNo = digits;
-            if (contactPhone.isEmpty() && isPhoneLike(digits)) contactPhone = digits;
             break;
         }
 
-        // 2) timeline / courier phone from expanded screen
-        for (ScreenText line : screen) {
-            String raw = line.text().replace('\n', ' ').strip();
-            String compact = ScreenText.compact(raw);
-            boolean courierLine = compact.contains("快递员") || compact.contains("派件员") || compact.contains("递员") || compact.contains("正在为您派送") || compact.contains("为您派送");
-            if (courierLine) {
-                String p = firstPhone(raw);
-                if (!p.isEmpty() && courierPhone.isEmpty()) courierPhone = p;
-            }
-            if (compact.contains("联系电话") || compact.contains("驿站电话") || compact.contains("快递员电话") || compact.contains("手机号")) {
-                String p = firstPhone(raw);
-                if (!p.isEmpty() && contactPhone.isEmpty()) contactPhone = p;
-            }
-        }
-        if (!courierPhone.isEmpty()) contactPhone = courierPhone;
-        if (contactPhone.isEmpty()) {
-            for (ScreenText line : screen) {
-                if (line.y() > 1650) continue;
-                String p = firstPhone(line.text());
-                if (!p.isEmpty()) { contactPhone = p; break; }
-            }
-        }
+        // 2) 快递员电话只从快递员/派送相关行提取，不再把任意联系电话兜底成联系人
+        String contactPhone = PhoneInfo.extractCourierPhone(screen);
 
-        // 3) recipient block from the non-expanded screen (bottom area)
+        // 3) 收件人手机号（脱敏为前三位****后四位）+ 姓名
         List<ScreenText> base = original == null ? screen : original;
-        for (ScreenText line : base) {
-            if (line.y() < 1580) continue;
-            String raw = line.text().replace('\n', ' ').strip();
-            String compact = ScreenText.compact(raw);
-            if (compact.contains("号码保护") || compact.contains("虚拟号") || compact.contains("送至") || compact.contains("收货地址") || compact.contains("展开")) continue;
-            if (recipient.isEmpty() && compact.matches("[\\u4e00-\\u9fa5]{2,5}")
-                && !compact.matches(".*(?:送达|签收|快递|驿站|代收|自提|地址|电话|联系|号码|复制|物流|详情|上门|配送|运单|订单).*")) {
-                recipient = compact;
-            }
-            if (recipientPhone.isEmpty() && !recipient.isEmpty()) {
-                String p = firstPhone(raw);
-                if (!p.isEmpty()) recipientPhone = p;
-                else if (raw.length() <= 24 && (raw.contains("*") || raw.contains("＊"))) recipientPhone = raw;
-            }
-        }
+        PhoneInfo.Recipient recipientInfo = PhoneInfo.extractRecipient(base);
+        if (recipientInfo.phone().isEmpty()) recipientInfo = PhoneInfo.extractRecipient(screen);
+        String recipient = recipientInfo.name();
+        String recipientPhone = recipientInfo.phone();
 
         // 4) logistics summary from original detail header
         for (ScreenText line : base) {
@@ -583,7 +549,9 @@ final class TaobaoSource implements ScanSource {
         String timeline = timelineLatest(screen);
         if (!timeline.isEmpty()) logistics = logistics.isEmpty() ? timeline : logistics + " · " + timeline;
 
-        Order.Station station = station(base, screen, expected, contactPhone);
+        String stationTel = PhoneInfo.extractStationPhone(base);
+        if (stationTel.isEmpty()) stationTel = PhoneInfo.extractStationPhone(screen);
+        Order.Station station = station(base, screen, expected, stationTel);
         return new Detail(station, carrier, trackingNo, contactPhone, recipient, recipientPhone, logistics);
     }
 

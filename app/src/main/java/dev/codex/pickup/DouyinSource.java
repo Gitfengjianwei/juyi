@@ -224,6 +224,8 @@ final class DouyinSource implements ScanSource {
     private static Order parseLogistics(Order original, List<ScreenText> lines, Map<String, Order.Station> stations) {
         ScreenText status = lines.stream().filter(line -> line.x() < 380 && line.y() > 260 && line.y() < 1490)
             .filter(line -> state(line.text()) != Order.State.UNKNOWN).findFirst().orElse(null);
+        PhoneInfo.Recipient recipientInfo = PhoneInfo.extractRecipient(lines);
+        String courierPhone = PhoneInfo.extractCourierPhone(lines);
         Order.State deliveryState = status == null ? original.state() : state(status.text());
         String update = status == null ? original.logistics() : clean(status.text());
         String pickupCode = deliveryState == Order.State.PICKUP ? original.code() : "";
@@ -239,11 +241,12 @@ final class DouyinSource implements ScanSource {
                 if (!name.isEmpty()) {
                     String address = block.stream().map(line -> clean(line.text()))
                         .filter(line -> line.length() < 65 && !line.equals(name) && ADDRESS.matcher(line).find()).findFirst().orElse("");
-                    stations.put(pickupCode, new Order.Station(name, address));
+                    stations.put(pickupCode, new Order.Station(name, address, PhoneInfo.extractStationPhone(lines)));
                 }
             }
         }
-        return new Order(original.title(), original.date(), original.price(), deliveryState, pickupCode, update);
+        return new Order(original.title(), original.date(), original.price(), deliveryState, pickupCode, update,
+            original.carrier(), original.trackingNo(), courierPhone, recipientInfo.name(), recipientInfo.phone());
     }
 
     private static Order.State state(String raw) {
