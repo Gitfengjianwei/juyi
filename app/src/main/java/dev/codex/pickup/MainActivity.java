@@ -466,15 +466,21 @@ public final class MainActivity extends Activity {
 
     private void startBatchRefresh(ParcelAccess access) {
         batchQueue.clear();
-        for (SourceApp app : SourceApp.values()) batchQueue.addLast(app);
+        for (SourceApp app : enabledSources()) batchQueue.addLast(app);
         batchTotal = batchQueue.size();
         batchIndex = 1;
         SourceApp first = batchQueue.pollFirst();
-        if (first != null) access.start(first);
+        if (first != null) {
+            access.start(first);
+        } else {
+            batchTotal = 0;
+            Toast.makeText(this, "请先在设置中开启要查询的平台", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void choose(Scope next, View view) {
         if (scope == next || ParcelAccess.busy()) return;
+        if (next.app != null && !isPlatformEnabled(next.app)) return;
         tapFeedback(view);
         int direction = next.ordinal() > scope.ordinal() ? 1 : -1;
         scope = next;
@@ -656,6 +662,31 @@ public final class MainActivity extends Activity {
         return getSharedPreferences("picked_codes", MODE_PRIVATE);
     }
 
+    private static final String PLATFORM_PREFS = "platform_prefs";
+
+    private boolean isPlatformEnabled(SourceApp app) {
+        return app == null || getSharedPreferences(PLATFORM_PREFS, MODE_PRIVATE)
+            .getBoolean("enabled_" + app.name(), true);
+    }
+
+    private List<SourceApp> enabledSources() {
+        List<SourceApp> result = new ArrayList<>();
+        for (SourceApp app : SourceApp.values()) if (isPlatformEnabled(app)) result.add(app);
+        return result;
+    }
+
+    private String enabledSummary() {
+        List<SourceApp> on = enabledSources();
+        int total = SourceApp.values().length;
+        if (on.size() == total) return "全部 " + total + " 个平台已开启 · 点击可按需关闭";
+        StringBuilder sb = new StringBuilder("已开启 " + on.size() + "/" + total + "：");
+        for (int i = 0; i < on.size(); i++) {
+            if (i > 0) sb.append('、');
+            sb.append(on.get(i).label);
+        }
+        return sb.toString();
+    }
+
     private boolean isPicked(SourceApp app, String code) {
         if (code == null || code.isEmpty()) return false;
         return pickedPrefs().getBoolean(app.name() + ":" + code, false);
@@ -683,6 +714,10 @@ public final class MainActivity extends Activity {
     }
 
     private void render() {
+        if (scope.app != null && !isPlatformEnabled(scope.app)) {
+            scope = Scope.ALL;
+            getPreferences(MODE_PRIVATE).edit().putString("scope", scope.name()).apply();
+        }
         boolean connected = ParcelAccess.current() != null;
         boolean binding = !connected && serviceEnabled();
         boolean waiting = binding && SystemClock.uptimeMillis() - resumedAt < 6000;
@@ -713,6 +748,8 @@ public final class MainActivity extends Activity {
 
         final boolean lockTabs = busy;
         tabs.forEach((item, tab) -> {
+            boolean allowed = item.app == null || isPlatformEnabled(item.app);
+            tab.hit().setVisibility(allowed ? View.VISIBLE : View.GONE);
             boolean selected = item == scope;
             tab.hit().setEnabled(!lockTabs);
             tab.hit().setSelected(selected);
@@ -775,7 +812,7 @@ public final class MainActivity extends Activity {
 
     private String activeMessage(Scope currentScope) {
         if (currentScope.app != null) return ParcelAccess.message(currentScope.app);
-        for (SourceApp app : SourceApp.values()) {
+        for (SourceApp app : enabledSources()) {
             String msg = ParcelAccess.message(app);
             if (msg != null) return msg;
         }
@@ -920,7 +957,7 @@ public final class MainActivity extends Activity {
         if (syncStatusView == null) return;
         StringBuilder sb = new StringBuilder();
         boolean anyStale = false;
-        SourceApp[] apps = scope.app == null ? SourceApp.values() : new SourceApp[]{scope.app};
+        SourceApp[] apps = scope.app == null ? enabledSources().toArray(new SourceApp[0]) : new SourceApp[]{scope.app};
         for (SourceApp app : apps) {
             JSONObject snap = ParcelAccess.snapshot(this, app);
             JSONObject st = null;
@@ -969,7 +1006,8 @@ public final class MainActivity extends Activity {
         boolean loaded = false;
         StringBuilder sig = new StringBuilder(currentScope.name()).append('|');
 
-        SourceApp[] sources = currentScope.app == null ? SourceApp.values() : new SourceApp[]{currentScope.app};
+        SourceApp[] sources = currentScope.app == null
+            ? enabledSources().toArray(new SourceApp[0]) : new SourceApp[]{currentScope.app};
         for (SourceApp app : sources) {
             JSONObject snapshot = ParcelAccess.snapshot(this, app);
             if (snapshot == null) {
@@ -1337,7 +1375,7 @@ public final class MainActivity extends Activity {
             }
             String stationTel = group.station.optString("tel");
             if (!stationTel.isBlank()) {
-                TextView phone = type("电话 " + stationTel + " · 点按拨打", 12, theme.accent, true);
+                TextView phone = type("驿站电话 " + stationTel + " · 点按拨打", 12, theme.accent, true);
                 phone.setPadding(0, dp(3), 0, 0);
                 phone.setOnClickListener(v -> dialNumber(stationTel));
                 place.addView(phone);
@@ -1376,7 +1414,15 @@ public final class MainActivity extends Activity {
             bSize.topMargin = dp(7);
             bSize.rightMargin = dp(8);
             itemRow.addView(bullet, bSize);
-            itemRow.addView(type(order.title(), 13, theme.muted, false), rowParams(0, WRAP, 1));
+            LinearLayout item = column();
+            item.addView(type(order.title(), 13, theme.muted, false));
+            String recPhone = PhoneInfo.displayRecipientPhone(order.recipientPhone());
+            if (!recPhone.isBlank()) {
+                TextView phone = type("收件人手机 · " + recPhone, 12, theme.accent, true);
+                phone.setPadding(0, dp(2), 0, 0);
+                item.addView(phone);
+            }
+            itemRow.addView(item, rowParams(0, WRAP, 1));
             details.addView(itemRow);
         }
         details.setVisibility(shown ? View.VISIBLE : View.GONE);
@@ -1439,15 +1485,18 @@ public final class MainActivity extends Activity {
                 line.setPadding(0, dp(3), 0, 0);
                 copy.addView(line);
             }
-            if (!order.contactPhone().isBlank()) {
-                TextView line = type("电话 · " + order.contactPhone() + " · 点按拨打", 12, theme.accent, true);
+            String recPhone = PhoneInfo.displayRecipientPhone(order.recipientPhone());
+            if (!order.recipient().isBlank() || !recPhone.isBlank()) {
+                String recText = "收件人" + (order.recipient().isBlank() ? "" : " · " + order.recipient())
+                    + (recPhone.isBlank() ? "" : "  " + recPhone);
+                TextView line = type(recText, 12, recPhone.isBlank() ? theme.muted : theme.accent, !recPhone.isBlank());
                 line.setPadding(0, dp(3), 0, 0);
-                line.setOnClickListener(v -> dialNumber(order.contactPhone()));
                 copy.addView(line);
             }
-            if (!order.recipient().isBlank() || !order.recipientPhone().isBlank()) {
-                TextView line = type("收件人 · " + order.recipient() + (order.recipientPhone().isBlank() ? "" : " " + order.recipientPhone()), 12, theme.muted, false);
+            if (!order.contactPhone().isBlank()) {
+                TextView line = type("快递员电话 · " + order.contactPhone() + " · 点按拨打", 12, theme.accent, true);
                 line.setPadding(0, dp(3), 0, 0);
+                line.setOnClickListener(v -> dialNumber(order.contactPhone()));
                 copy.addView(line);
             }
         }
@@ -1510,8 +1559,24 @@ public final class MainActivity extends Activity {
         LinearLayout meta = column();
         meta.setPadding(0, dp(topDp), 0, 0);
         boolean any = false;
+        String recPhone = PhoneInfo.displayRecipientPhone(order.recipientPhone());
+        if (!order.recipient().isBlank() || !recPhone.isBlank()) {
+            String recText = "收件人" + (order.recipient().isBlank() ? "" : " · " + order.recipient())
+                + (recPhone.isBlank() ? "" : "  " + recPhone);
+            TextView tv = type(recText, 13, recPhone.isBlank() ? theme.muted : theme.accent, !recPhone.isBlank());
+            meta.addView(tv);
+            any = true;
+        }
+        if (!order.contactPhone().isBlank()) {
+            TextView tv = type("快递员电话 · " + order.contactPhone() + " · 点按拨打", 12, theme.accent, true);
+            tv.setPadding(0, dp(3), 0, 0);
+            tv.setOnClickListener(v -> dialNumber(order.contactPhone()));
+            meta.addView(tv);
+            any = true;
+        }
         if (!order.logistics().isBlank()) {
             TextView tv = type("物流 · " + order.logistics(), 12, theme.muted, false);
+            tv.setPadding(0, any ? dp(3) : 0, 0, 0);
             tv.setMaxLines(3);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             meta.addView(tv);
@@ -1519,20 +1584,7 @@ public final class MainActivity extends Activity {
         }
         if (!order.carrier().isBlank() || !order.trackingNo().isBlank()) {
             TextView tv = type("快递 · " + order.carrier() + (order.trackingNo().isBlank() ? "" : " " + order.trackingNo()), 12, theme.muted, false);
-            tv.setPadding(0, dp(3), 0, 0);
-            meta.addView(tv);
-            any = true;
-        }
-        if (!order.contactPhone().isBlank()) {
-            TextView tv = type("电话 · " + order.contactPhone() + " · 点按拨打", 12, theme.accent, true);
-            tv.setPadding(0, dp(3), 0, 0);
-            tv.setOnClickListener(v -> dialNumber(order.contactPhone()));
-            meta.addView(tv);
-            any = true;
-        }
-        if (!order.recipient().isBlank() || !order.recipientPhone().isBlank()) {
-            TextView tv = type("收件人 · " + order.recipient() + (order.recipientPhone().isBlank() ? "" : " " + order.recipientPhone()), 12, theme.muted, false);
-            tv.setPadding(0, dp(3), 0, 0);
+            tv.setPadding(0, any ? dp(3) : 0, 0, 0);
             meta.addView(tv);
             any = true;
         }
@@ -1719,6 +1771,12 @@ public final class MainActivity extends Activity {
                 openAccessSettings();
             });
 
+        addSheetRow(sheetCard, Symbol.ALL, "查询平台（按需开启）",
+            enabledSummary(), theme.accent, () -> {
+                closeSheet();
+                showPlatformSheet();
+            });
+
         if ("Xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER)) {
             addSheetRow(sheetCard, Symbol.SPARK, "小米防掉线 · 后台自启动",
                 "开启后划掉后台不会掉无障碍", theme.accent, () -> {
@@ -1759,6 +1817,118 @@ public final class MainActivity extends Activity {
             sheetOverlay.animate().alpha(1f).setDuration(200).start();
             sheetCard.animate().translationY(0f).setDuration(320).setInterpolator(PickupVisual.SPRING_GENTLE).start();
         }
+    }
+
+    /** Per-platform query switches: disabled platforms are skipped by batch refresh and hidden from tabs/totals. */
+    private void showPlatformSheet() {
+        if (sheetOverlay != null) return;
+        sheetOverlay = new FrameLayout(this);
+        sheetOverlay.setBackgroundColor(theme.scrim);
+        sheetOverlay.setClickable(true);
+        sheetOverlay.setOnClickListener(v -> closeSheet());
+
+        sheetCard = column();
+        sheetCard.setClickable(true);
+        sheetCard.setPadding(dp(20), dp(14), dp(20), dp(22) + bottomInset);
+        sheetCard.setBackground(PickupVisual.surface(this, 28, theme.sheetBg, theme.sheetBg, theme.line));
+        sheetCard.setElevation(dp(18));
+
+        View handle = new View(this);
+        handle.setBackground(PickupVisual.shape(this, 99, theme.rule));
+        LinearLayout.LayoutParams hSize = rowParams(dp(40), dp(4), 0);
+        hSize.gravity = Gravity.CENTER_HORIZONTAL;
+        hSize.bottomMargin = dp(16);
+        sheetCard.addView(handle, hSize);
+
+        LinearLayout head = row();
+        head.addView(type("查询平台", 18, theme.ink, true), rowParams(0, WRAP, 1));
+        Action closeBtn = new Action(this);
+        closeBtn.setContentDescription("关闭");
+        closeBtn.setBackground(PickupVisual.pill(this, theme.accentSoft, Color.TRANSPARENT));
+        closeBtn.addView(new Icon(this, Symbol.CLOSE, theme.muted), frame(dp(16), dp(16), Gravity.CENTER));
+        closeBtn.setOnClickListener(v -> closeSheet());
+        head.addView(closeBtn, rowParams(dp(34), dp(34), 0));
+        sheetCard.addView(head, rowParams(MATCH, WRAP, 0));
+
+        TextView hint = type("开启后「全部」刷新只查询已选平台；关闭的平台会从总览和底部标签中隐藏。至少保留一个。", 12, theme.muted, false);
+        hint.setPadding(0, dp(8), 0, dp(4));
+        sheetCard.addView(hint, rowParams(MATCH, WRAP, 0));
+
+        for (Scope item : Scope.values()) {
+            if (item.app != null) addPlatformToggle(sheetCard, item);
+        }
+
+        FrameLayout.LayoutParams cardPos = frame(railWidth, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        sheetOverlay.addView(sheetCard, cardPos);
+        root.addView(sheetOverlay, frame(MATCH, MATCH, Gravity.TOP));
+
+        if (PickupVisual.motion()) {
+            sheetOverlay.setAlpha(0f);
+            sheetCard.setTranslationY(dp(240));
+            sheetOverlay.animate().alpha(1f).setDuration(200).start();
+            sheetCard.animate().translationY(0f).setDuration(320).setInterpolator(PickupVisual.SPRING_GENTLE).start();
+        }
+    }
+
+    private void addPlatformToggle(LinearLayout parent, Scope item) {
+        SourceApp app = item.app;
+        Action rowAction = new Action(this);
+        rowAction.setBackground(PickupVisual.surface(this, 18, theme.panel, theme.panelEnd, theme.rule));
+
+        LinearLayout row = row();
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+
+        FrameLayout badge = new FrameLayout(this);
+        badge.setBackground(PickupVisual.pill(this, (theme.accent & 0x00ffffff) | 0x22000000, Color.TRANSPARENT));
+        badge.addView(new Icon(this, item.symbol, theme.accent), frame(dp(18), dp(18), Gravity.CENTER));
+        LinearLayout.LayoutParams bSize = rowParams(dp(38), dp(38), 0);
+        bSize.rightMargin = dp(12);
+        row.addView(badge, bSize);
+
+        LinearLayout texts = column();
+        texts.addView(type(item.label, 14, theme.ink, true));
+        TextView state = type("", 12, theme.muted, false);
+        state.setPadding(0, dp(2), 0, 0);
+        texts.addView(state);
+        row.addView(texts, rowParams(0, WRAP, 1));
+
+        Icon check = new Icon(this, Symbol.CHECK, theme.mint);
+        row.addView(check, rowParams(dp(22), dp(22), 0));
+
+        Runnable refreshState = () -> {
+            boolean on = isPlatformEnabled(app);
+            state.setText(on ? "已开启 · 「全部」刷新时查询" : "已关闭 · 不查询也不显示");
+            state.setTextColor(on ? theme.mint : theme.subtle);
+            check.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+            rowAction.setAlpha(on ? 1f : 0.72f);
+            rowAction.setSelected(on);
+            rowAction.setContentDescription(item.label + (on ? "，已开启" : "，已关闭"));
+        };
+        refreshState.run();
+
+        rowAction.addView(row, frame(MATCH, WRAP, Gravity.CENTER));
+        rowAction.setOnClickListener(v -> {
+            tapFeedback(v);
+            boolean next = !isPlatformEnabled(app);
+            if (!next && enabledSources().size() <= 1) {
+                Toast.makeText(this, "至少保留一个查询平台", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            getSharedPreferences(PLATFORM_PREFS, MODE_PRIVATE).edit()
+                .putBoolean("enabled_" + app.name(), next).apply();
+            if (!next && scope.app == app) {
+                scope = Scope.ALL;
+                getPreferences(MODE_PRIVATE).edit().putString("scope", scope.name()).apply();
+            }
+            refreshState.run();
+            renderedKey = "";
+            render();
+        });
+
+        LinearLayout.LayoutParams size = rowParams(MATCH, WRAP, 0);
+        size.topMargin = dp(8);
+        parent.addView(rowAction, size);
     }
 
     private void addSheetRow(LinearLayout parent, Symbol icon, String title, String subtitle, int tint, Runnable onClick) {
