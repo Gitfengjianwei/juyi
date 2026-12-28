@@ -194,7 +194,7 @@ final class UpdateChecker {
             }
         }
         var info = activity.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_ACTIVITIES);
-        if (info == null || !"dev.codex.pickup".equals(info.packageName) || info.versionCode <= currentCode(activity)) {
+        if (info == null || !activity.getPackageName().equals(info.packageName) || info.versionCode <= currentCode(activity)) {
             apk.delete();
             throw new IllegalStateException("安装包校验失败（包名或版本不匹配）");
         }
@@ -205,7 +205,7 @@ final class UpdateChecker {
                 Intent intent = new Intent(Intent.ACTION_VIEW);
                 intent.setType("application/vnd.android.package-archive");
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                intent.setData(FileProvider.getUriForFile(activity, "dev.codex.pickup.fileprovider", apk));
+                intent.setData(FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", apk));
                 activity.startActivity(intent);
             } catch (Exception e) {
                 Toast.makeText(activity, "调起安装器失败：" + e.getMessage(), Toast.LENGTH_LONG).show();

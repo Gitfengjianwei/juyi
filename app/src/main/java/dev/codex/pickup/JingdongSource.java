@@ -38,7 +38,15 @@ final class JingdongSource implements ScanSource {
         int unchanged = 0;
 
         for (int page = 0; page < 20; page++) {
+            if (cards(screen).isEmpty()) {
+                try {
+                    List<ScreenText> picture = session.ocr();
+                    logScreen("jd_page_ocr_" + page, picture);
+                    if (!cards(picture).isEmpty()) screen = picture;
+                } catch (Exception ignored) {}
+            }
             List<Card> cards = cards(screen);
+            if (page == 0 || page == 4) logScreen("jd_page_" + page + " cards=" + cards.size(), screen);
             int overlap = overlap(orders, cards);
             for (int i = overlap; i < cards.size(); i++) {
                 Card card = cards.get(i);
@@ -89,31 +97,28 @@ final class JingdongSource implements ScanSource {
             if (use.isEmpty() && !screen.isEmpty()) use = screen;
 
             android.util.Log.i("JuYiScan", "JD_TRY " + attempt + " orderList=" + isOrderList(use) + " tapped=" + tappedWaiting + " cards=" + cards(use).size() + " empty=" + empty(use) + " lines=" + use.size());
-            if (isOrderList(use) && !tappedWaiting) {
-                if (empty(use)) return use;
-                // 非空订单列表（可能是「全部/已完成」）：先退回，再从「我的」页的待收货入口进入
-                session.back();
-                SystemClock.sleep(800);
-                continue;
-            }
             if (isOrderList(use)) {
-                if (tappedWaiting) {
-                    if (!cards(use).isEmpty() || empty(use) || attempt >= 5) return use;
-                    // Re-read after extra wait for list network data
+                if (!tappedWaiting) {
+                    // 列表页可能停在「全部/已完成」等别的标签，空文案不能直接当空；先精确点一次「待收货」
+                    ScreenText target = findWaitingTarget(use);
+                    if (target != null) {
+                        tapSubText(session, target, "待收货", "侍收货");
+                        tappedWaiting = true;
+                        SystemClock.sleep(1200);
+                        continue;
+                    }
+                    if (empty(use)) return use;
+                    // 非空列表但没有待收货标签：退回上一级，从「我的」页入口进入
+                    session.back();
                     SystemClock.sleep(800);
-                    List<ScreenText> retry = readScreen(session);
-                    if (retry.size() < 6) retry = session.ocr();
-                    return (isOrderList(retry) || !retry.isEmpty()) ? retry : use;
-                }
-                // Currently on list page but not yet confirmed clicked 待收货: find and tap it precisely
-                ScreenText target = findWaitingTarget(use);
-                if (target != null) {
-                    tapSubText(session, target, "待收货", "侍收货");
-                    tappedWaiting = true;
-                    SystemClock.sleep(1200);
                     continue;
                 }
-                return use;
+                if (!cards(use).isEmpty() || empty(use) || attempt >= 5) return use;
+                // 多点后仍空：再读一次等网络数据
+                SystemClock.sleep(800);
+                List<ScreenText> retry = readScreen(session);
+                if (retry.size() < 6) retry = session.ocr();
+                return (isOrderList(retry) || !retry.isEmpty()) ? retry : use;
             }
 
             // Not on list page yet: find 待收货 entry or bottom 我的
@@ -132,7 +137,14 @@ final class JingdongSource implements ScanSource {
                 .max(Comparator.comparingInt(ScreenText::x)).orElse(null);
             if (mine != null) { session.tap(mine); SystemClock.sleep(900); continue; }
 
-            if (attempt == 1 || attempt == 6 || attempt == 11) logScreen("jd_nav_p" + attempt, use);
+            if (attempt >= 12 && mine == null) {
+                try {
+                    ScreenText byPicture = session.ocr().stream().filter(line -> kw(line.text()).equals("我的"))
+                        .filter(line -> line.y() >= ShellHelper.HEIGHT - 270).max(Comparator.comparingInt(ScreenText::x)).orElse(null);
+                    if (byPicture != null) { session.tap(byPicture); SystemClock.sleep(900); continue; }
+                } catch (Exception ignored) {}
+            }
+            if (attempt <= 2 || attempt == 6 || attempt == 11) logScreen("jd_nav_p" + attempt + " mine=" + (mine == null ? "null" : mine.bounds().toShortString()), use);
         }
         logScreen("jd_nav_final_fail", session.nodes());
         try { logScreen("jd_nav_final_ocr", session.ocr()); } catch (Exception ignored) {}

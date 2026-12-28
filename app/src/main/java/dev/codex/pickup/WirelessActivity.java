@@ -180,7 +180,7 @@ public final class WirelessActivity extends Activity {
                 int endpoint = port == 0 ? WirelessActivation.localPort(this, pairFirst
                     ? AdbMdns.SERVICE_TYPE_TLS_PAIRING : AdbMdns.SERVICE_TYPE_TLS_CONNECT) : port;
                 if (endpoint == 0) throw new NoPort();
-                client = new WirelessActivation();
+                client = new WirelessActivation(WirelessActivity.this);
                 if (Thread.currentThread().isInterrupted()) return;
                 if (pairFirst) {
                     if (!client.pair("127.0.0.1", endpoint, digits)) throw new IllegalStateException();

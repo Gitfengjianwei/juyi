@@ -20,6 +20,7 @@ final class DouyinSource implements ScanSource {
     private static final Pattern ADDRESS = Pattern.compile("入口|[0-9一二三四五六]楼|[东西南北]门|[0-9]号|[0-9]栋");
 
     @Override public Result scan(ScanSession session) throws Exception {
+        if (SourceApp.DOUYIN_PROBLEM != null) throw new IOException(SourceApp.DOUYIN_PROBLEM);
         List<ScreenText> screen = openWaitingTab(session);
         ScreenText activeTab = waitingTab(screen);
         var count = TAB_COUNT.matcher(text(activeTab.text()));

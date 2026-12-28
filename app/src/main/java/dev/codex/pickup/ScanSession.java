@@ -85,14 +85,17 @@ final class ScanSession implements AutoCloseable {
 
     void tap(ScreenText item) throws IOException {
         requireTarget();
-        helper.tap(item.bounds().centerX(), item.bounds().centerY());
+        // OCR 偶尔给出屏幕外坐标（如 x<0 的边缘字），直接下发会被 Helper 判为非法坐标，这里钳制到虚拟屏内。
+        int tx = Math.max(0, Math.min(ShellHelper.WIDTH - 1, item.bounds().centerX()));
+        int ty = Math.max(0, Math.min(ShellHelper.HEIGHT - 1, item.bounds().centerY()));
+        helper.tap(tx, ty);
     }
 
     void click(ScreenText item) throws IOException {
         requireTarget();
         if (item.node() != null && item.node().isClickable()
             && item.node().performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return;
-        helper.tap(item.bounds().centerX(), item.bounds().centerY());
+        tap(item);
     }
 
     void scroll(int distance) throws IOException { requireTarget(); helper.scroll(distance); }
@@ -102,7 +105,8 @@ final class ScanSession implements AutoCloseable {
 
     void requireTarget() throws IOException {
         if (service.cancelled()) throw new IOException("已取消本次刷新。");
-        for (int tries = 0; tries < 5; tries++) {
+        // 冷启动（如换包名后首次拉起抖音商城）首帧可能要几秒，最多等约 6 秒
+        for (int tries = 0; tries < 60; tries++) {
             if (service.root(helper.display, source.packageName) != null) return;
             SystemClock.sleep(110);
         }

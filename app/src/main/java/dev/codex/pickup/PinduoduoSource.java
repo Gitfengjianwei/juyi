@@ -69,39 +69,61 @@ final class PinduoduoSource implements ScanSource {
     }
 
     private static List<ScreenText> openOrderTab(ScanSession session) throws Exception {
-        for (int attempt = 0; attempt < 10; attempt++) {
-            SystemClock.sleep(attempt == 0 ? 400 : 650);
-            if (attempt > 0 && session.dismissPopupIfAny()) continue;
+        int tabClicks = 0;
+        for (int attempt = 0; attempt < 16; attempt++) {
+            SystemClock.sleep(attempt == 0 ? 450 : 650);
             List<ScreenText> screen = session.nodes();
+            // 只在前面几步、且当前页不像正常页面时才尝试关弹窗，防止把页面上的普通「关闭」元素当成弹窗反复点
+            if (attempt > 0 && attempt <= 4 && !isOrderList(screen) && session.dismissPopupIfAny()) continue;
+            if (attempt <= 3 || attempt == 15) {
+                android.util.Log.i("JuYiScan", LogConfig.logScreen("pdd_nav_" + attempt + " list=" + isOrderList(screen) + " size=" + screen.size(), screen));
+            }
             if (isOrderList(screen)) {
-                ScreenText waiting = exact(screen, "待收货", 235, 350, 565);
-                if (waiting != null && waiting.node() != null && !waiting.node().isSelected()) {
-                    session.click(waiting);
+                // 「多多买菜」订单页同在拼多多 App 里，也有「待收货」标签；内容带提货/已提货时先退回拼多多主页
+                if (has(screen, "提货") || has(screen, "已提货") || has(screen, "多多买菜")) {
+                    session.back();
+                    SystemClock.sleep(800);
+                    tabClicks = 0;
                     continue;
                 }
-                if (total(screen) >= 0 || empty(screen)) return screen;
-                continue;
+                ScreenText waiting = waitingTab(screen);
+                boolean selected = waiting != null && waiting.node() != null && waiting.node().isSelected();
+                if (waiting != null && !selected && tabClicks < 3) {
+                    tabClicks++;
+                    session.click(waiting);
+                    SystemClock.sleep(700);
+                    continue;
+                }
+                if (waiting != null) {
+                    if (total(screen) >= 0 || empty(screen) || tabClicks > 0) return screen;
+                    SystemClock.sleep(500);
+                    List<ScreenText> again = session.nodes();
+                    return isOrderList(again) ? again : screen;
+                }
             }
-            ScreenText profileOrders = exact(screen, "待收货", 450, 720, 600);
+            ScreenText profileOrders = exact(screen, "待收货", 430, 800, 600);
             if (profileOrders != null && has(screen, "个人中心")) {
                 session.click(profileOrders);
+                SystemClock.sleep(700);
                 continue;
             }
-            ScreenText profile = exact(screen, "个人中心", 1740, ShellHelper.HEIGHT, 800);
-            if (profile != null) {
+            ScreenText profile = exact(screen, "个人中心", 1740, ShellHelper.HEIGHT, 780);
+            if (profile != null && (profile.node() == null || !profile.node().isSelected())) {
                 session.click(profile);
+                SystemClock.sleep(700);
                 continue;
             }
             if (has(screen, "登录后查看订单") || has(screen, "请登录")) {
                 throw new IOException("请先登录拼多多，再刷新。");
             }
-            if (has(screen, "物流详情") || has(screen, "物流服务") || detailAnchor(screen) != null) {
+            if (has(screen, "物流详情") || has(screen, "物流服务")) {
                 session.back();
+                SystemClock.sleep(600);
                 continue;
             }
-            if (attempt >= 3 && !screen.isEmpty()) {
+            if (attempt >= 4 && !screen.isEmpty()) {
                 List<ScreenText> picture = session.ocr();
-                ScreenText tab = exact(picture, "个人中心", 1740, ShellHelper.HEIGHT, 800);
+                ScreenText tab = exact(picture, "个人中心", 1740, ShellHelper.HEIGHT, 780);
                 if (tab != null) session.tap(tab);
             }
         }
@@ -109,13 +131,17 @@ final class PinduoduoSource implements ScanSource {
     }
 
     private static boolean isOrderList(List<ScreenText> lines) {
-        return exact(lines, "待收货", 235, 350, 565) != null
+        return waitingTab(lines) != null
             && (has(lines, "我的订单") || (has(lines, "待付款") && has(lines, "全部")));
+    }
+
+    private static ScreenText waitingTab(List<ScreenText> lines) {
+        return exact(lines, "待收货", 170, 620, 180);
     }
 
     private static int total(List<ScreenText> lines) {
         for (ScreenText line : lines) {
-            if (line.x() > 215 || line.y() < 355 || line.y() > 475) continue;
+            if (line.x() > 260 || line.y() < 300 || line.y() > 620) continue;
             var total = TOTAL.matcher(normalize(line.text()));
             if (total.matches()) return Integer.parseInt(total.group(1));
         }
@@ -137,15 +163,16 @@ final class PinduoduoSource implements ScanSource {
             if (i > 0 && Math.abs(button.y() - buttons.get(i - 1).y()) < 32) continue;
             int lower = previous;
             previous = button.y();
-            ScreenText header = lines.stream().filter(line -> line.x() > 810 && line.y() > lower && line.y() < button.y() - 95)
-                .filter(line -> normalize(line.text()).matches("(?:待收货|已发货|待确认收货|待取件|已签收)(?:订单状态)?"))
+            // 拼多多把订单状态画在卡片右上角（实测 x≈707），且可能带「已签收，待确认收货」这类复合文案
+            ScreenText header = lines.stream().filter(line -> line.x() > 620 && line.y() > lower && line.y() < button.y() - 95)
+                .filter(line -> stateOf(line.text()) != Order.State.UNKNOWN)
                 .max(Comparator.comparingInt(ScreenText::y)).orElse(null);
             if (header == null) continue;
             String title = product(lines, header.y(), button.y());
             if (title.isEmpty()) continue;
             int nextButton = i + 1 < buttons.size() ? buttons.get(i + 1).y() : ShellHelper.HEIGHT;
-            int nextHeader = lines.stream().filter(line -> line.x() > 810 && line.y() > button.y() + 12 && line.y() < nextButton)
-                .filter(line -> normalize(line.text()).matches("(?:待收货|已发货|待确认收货)(?:订单状态)?"))
+            int nextHeader = lines.stream().filter(line -> line.x() > 620 && line.y() > button.y() + 12 && line.y() < nextButton)
+                .filter(line -> stateOf(line.text()) != Order.State.UNKNOWN)
                 .mapToInt(ScreenText::y).min().orElse(nextButton);
             ScreenText summary = lines.stream().filter(line -> line.x() < 370 && line.y() >= button.y() + 28 && line.y() < nextHeader)
                 .filter(line -> stateOf(line.text()) != Order.State.UNKNOWN)

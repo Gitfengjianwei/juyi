@@ -34,6 +34,16 @@ app/build/outputs/apk/release/app-release.apk（已配置签名）
 app/build/outputs/apk/release/app-release-unsigned.apk（未配置签名时）
 ```
 
+## 真机调试包（与正式版并存）
+
+debug 构建带 `applicationIdSuffix .debug`，包名为 `dev.codex.pickup.debug`，可与正式版同时安装、互不覆盖数据；
+它使用独立的助手进程 `pickup-inbox-helper-debug` 和本机端口 `39762`（正式版仍为 `pickup-inbox-helper` / `39761`）。
+
+```bash
+gradle :app:assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
 ## 目录说明
 
 - `app/src/main/java/dev/codex/pickup/`：全部业务代码

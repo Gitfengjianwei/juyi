@@ -151,6 +151,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        SourceApp.resolveInstalled(this);
         LogConfig.setVerbose(getSharedPreferences("diag", MODE_PRIVATE).getBoolean("verbose_log", false));
         String saved = getPreferences(MODE_PRIVATE).getString("scope", Scope.ALL.name());
         try {
@@ -894,9 +895,9 @@ public final class MainActivity extends Activity {
     }
 
     /** Local socket probe must never run on the main thread; NetworkOnMainThreadException would look like "missing". */
-    private static boolean probeHelper() {
+    private boolean probeHelper() {
         try (java.net.Socket s = new java.net.Socket()) {
-            s.connect(new java.net.InetSocketAddress("127.0.0.1", ShellHelper.PORT), 350);
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", ShellHelper.portFor(this)), 350);
             return true;
         } catch (Exception e) {
             return false;
@@ -943,7 +944,7 @@ public final class MainActivity extends Activity {
         try {
             int port = WirelessActivation.localPort(this, AdbMdns.SERVICE_TYPE_TLS_CONNECT);
             if (port <= 0) return;
-            client = new WirelessActivation();
+            client = new WirelessActivation(this);
             client.activate(port);
         } catch (Exception ignored) {
         } finally {

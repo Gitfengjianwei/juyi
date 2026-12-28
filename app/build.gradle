@@ -39,6 +39,9 @@ android {
             minifyEnabled false
         }
         debug {
+            // debug 包与线上 release 并存安装（独立包名、独立助手进程与端口），用于真机验证且不覆盖用户数据
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
             if (keystore.containsKey('storeFile')) {
                 signingConfig signingConfigs.release
             }

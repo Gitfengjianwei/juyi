@@ -23,7 +23,7 @@ final class HelperConnection implements AutoCloseable {
     HelperConnection(Context context, SourceApp source) throws IOException {
         socket = new Socket();
         try {
-            socket.connect(new InetSocketAddress("127.0.0.1", ShellHelper.PORT), 1200);
+            socket.connect(new InetSocketAddress("127.0.0.1", ShellHelper.portFor(context)), 1200);
             socket.setSoTimeout(13000);
             input = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
             output = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));

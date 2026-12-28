@@ -24,6 +24,11 @@ final class MaicaiSource implements ScanSource {
     @Override public Result scan(ScanSession session) throws Exception {
         List<ScreenText> screen = openPickupOrders(session);
         if (isEmpty(screen)) return new Result(List.of(), Map.of(), 0, true);
+        // 订单列表里只有已提货/退款的旧单、没有任何「提货」按钮或提货码 → 暂无待提货
+        if (extractPickups(screen).isEmpty() && pickupButtons(screen).isEmpty()
+            && (has(screen, "已提货") || has(screen, "订单列表"))) {
+            return new Result(List.of(), Map.of(), 0, true);
+        }
 
         var merged = new LinkedHashMap<String, Order>();
         var stations = new LinkedHashMap<String, Order.Station>();
@@ -68,7 +73,10 @@ final class MaicaiSource implements ScanSource {
                 logScreen("maicai_detail_no_code", detail);
                 session.back();
                 SystemClock.sleep(700);
-                break;
+                processed++;
+                List<ScreenText> backList = readScreen(session);
+                if (!pickupButtons(backList).isEmpty()) list = backList;
+                continue;
             }
             PickupEntry entry = entries.get(0);
             if (!merged.containsKey(entry.code())) {
@@ -125,6 +133,7 @@ final class MaicaiSource implements ScanSource {
     }
     private static List<ScreenText> openPickupOrders(ScanSession session) throws Exception {
         boolean homeClicked = false;
+        boolean allClicked = false;
         for (int attempt = 0; attempt < 20; attempt++) {
             SystemClock.sleep(attempt == 0 ? 1300 : 800);
             if (attempt > 0 && session.dismissPopupIfAny()) continue;
@@ -133,17 +142,26 @@ final class MaicaiSource implements ScanSource {
             if (attempt <= 5) logScreen("maicai_nav_step_" + attempt, screen);
             if (attempt <= 2) logScreen("maicai_nodes_" + attempt, session.nodes());
 
-            // 1. 多多买菜订单页：点「待提货」标签
-            ScreenText waitingTab = tabWith(screen, "待提货", "待取货", "待提货订单", "待收货");
+            // 0. 当前页已经能看到「提货」按钮或提货码 → 直接采集，不再切换标签
+            if (!pickupButtons(screen).isEmpty() || !extractPickups(screen).isEmpty()) return screen;
+            if (has(screen, "订单列表") && has(screen, "已提货")) return screen;
+
+            // 1. 只点「待提货/待取货」这类买菜专属标签；拼多多通用订单页上的「待收货」是快递订单 tab，不能点
+            ScreenText waitingTab = tabWith(screen, "待提货", "待取货", "待提货订单");
             if (waitingTab != null) {
                 session.click(waitingTab);
+                List<ScreenText> last = screen;
                 for (int w = 0; w < 5; w++) {
                     SystemClock.sleep(520);
                     List<ScreenText> after = session.nodes();
                     if (after.size() < 6) after = session.ocr();
-                    if (!extractPickups(after).isEmpty() || isEmpty(after)) return after;
+                    last = after;
+                    if (!pickupButtons(after).isEmpty() || !extractPickups(after).isEmpty() || isEmpty(after)) {
+                        logScreen("maicai_waiting_after", after);
+                        return after;
+                    }
                 }
-                return screen;
+                return last;
             }
 
             // 2. 拼多多首页：先点底部「首页」回到顶部，再找「多多买菜」频道入口
@@ -176,6 +194,14 @@ final class MaicaiSource implements ScanSource {
 
             // 3. 多多买菜频道内：进「我的订单 / 个人中心 / 待提货」
             if (inMaicaiChannel(screen)) {
+                // 订单列表里的「全部」tab 会混排待提货与已提货，先把全部列出来再判断
+                ScreenText allTab = firstMatch(screen, "全部");
+                if (!allClicked && allTab != null && (has(screen, "订单列表") || has(screen, "已提货"))) {
+                    allClicked = true;
+                    session.click(allTab);
+                    SystemClock.sleep(950);
+                    continue;
+                }
                 ScreenText orderEntry = firstMatch(screen, "我的订单", "买菜订单", "全部订单", "订单");
                 if (orderEntry != null) {
                     session.click(orderEntry);
@@ -220,7 +246,8 @@ final class MaicaiSource implements ScanSource {
 
     private static boolean inMaicaiChannel(List<ScreenText> lines) {
         if (isPddHome(lines)) return false;
-        return has(lines, "买菜订单") || has(lines, "多多买菜") || has(lines, "自提点") || has(lines, "提货码") || has(lines, "多多买菜自提");
+        return has(lines, "买菜订单") || has(lines, "多多买菜") || has(lines, "自提点") || has(lines, "提货码") || has(lines, "多多买菜自提")
+            || has(lines, "已提货") || has(lines, "待提货") || has(lines, "订单列表");
     }
 
     private static ScreenText homeEntry(List<ScreenText> lines) {

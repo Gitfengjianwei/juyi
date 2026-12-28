@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 /** Runs only under the Android shell and listens only on device loopback. */
 public final class ShellHelper {
     static final int PORT = 39761;
+    static final int DEBUG_PORT = 39762;
     static final int WIDTH = 1080;
     static final int HEIGHT = 1920;
     private static final int EXTENDED_DISPLAY_FLAGS = (1 << 6) | (1 << 7);
@@ -41,12 +42,23 @@ public final class ShellHelper {
 
     public static void main(String[] args) throws Exception {
         if (android.os.Process.myUid() != 2000) throw new SecurityException("ADB shell required");
+        String appPackage = args.length > 0 && args[0].matches("[A-Za-z0-9_.]+") ? args[0] : "dev.codex.pickup";
         String token = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII)).readLine();
         if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) throw new SecurityException("Missing activation");
         Looper.prepareMainLooper();
         Context context = shellContext();
-        new Thread(() -> serve(context, token), "Parcel loopback").start();
+        SourceApp.resolveInstalled(context.getPackageManager());
+        new Thread(() -> serve(context, token, appPackage), "Parcel loopback").start();
         Looper.loop();
+    }
+
+    /** 同包名 release 用 39761，debug 并存包 (applicationIdSuffix .debug) 用 39762，避免两个助手抢端口。 */
+    static int portFor(Context context) {
+        return portForPackage(context.getPackageName());
+    }
+
+    static int portForPackage(String packageName) {
+        return "dev.codex.pickup.debug".equals(packageName) ? DEBUG_PORT : PORT;
     }
 
     private static Context shellContext() throws Exception {
@@ -68,10 +80,10 @@ public final class ShellHelper {
         };
     }
 
-    private static void serve(Context context, String token) {
+    private static void serve(Context context, String token, String appPackage) {
         try (ServerSocket server = new ServerSocket()) {
             server.setReuseAddress(true);
-            server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 4);
+            server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), portForPackage(appPackage)), 4);
             while (true) {
                 try (Socket socket = server.accept()) {
                     socket.setSoTimeout(3000);
@@ -103,7 +115,7 @@ public final class ShellHelper {
                     if (source != null) {
                         if (display != null) throw new IllegalStateException("Display already open");
                         display = new DisplaySession(context);
-                        display.launch(source.launcher);
+                        display.launch(source.launcher());
                         output.writeBoolean(true);
                         output.writeInt(display.id());
                     } else if (display != null) {
@@ -181,7 +193,8 @@ public final class ShellHelper {
         int id() { return display.getDisplay().getDisplayId(); }
 
         void launch(String component) throws Exception {
-            run("am", "start", "-W", "--display", Integer.toString(id()), "-a", "android.intent.action.MAIN",
+            // 清掉该应用在虚拟屏上的旧任务栈，避免上次停在频道/详情页导致下次扫描进错页面
+            run("am", "start", "-W", "--activity-clear-task", "--display", Integer.toString(id()), "-a", "android.intent.action.MAIN",
                 "-c", "android.intent.category.LAUNCHER", "-n", component);
         }
 
