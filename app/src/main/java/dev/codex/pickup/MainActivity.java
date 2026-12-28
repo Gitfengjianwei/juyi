@@ -80,6 +80,7 @@ public final class MainActivity extends Activity {
         JINGDONG("京东", SourceApp.JINGDONG, Symbol.TRUCK),
         PINDUODUO("拼多多", SourceApp.PINDUODUO, Symbol.STACK),
         DOUYIN("抖音", SourceApp.DOUYIN, Symbol.PLAY),
+        DOUYIN_MALL("抖音商城", SourceApp.DOUYIN_MALL, Symbol.PLAY),
         MAICAI("多多买菜", SourceApp.MAICAI, Symbol.PARCEL);
 
         final String label;

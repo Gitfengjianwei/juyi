@@ -145,6 +145,7 @@ final class PickupVisual {
                 case TAOBAO -> dark ? 0xffff985c : 0xffea580c;
                 case PINDUODUO -> dark ? 0xffff7393 : 0xffe11d48;
                 case DOUYIN -> dark ? 0xff4ce8ff : 0xff0284c7;
+                case DOUYIN_MALL -> dark ? 0xfff472b6 : 0xffdb2777;
                 case JINGDONG -> dark ? 0xffff7b72 : 0xffd9251d;
                 case MAICAI -> dark ? 0xff4ade80 : 0xff16a34a;
             };
@@ -156,6 +157,7 @@ final class PickupVisual {
                 case TAOBAO -> dark ? 0x29ff7a2f : 0x18ff6d00;
                 case PINDUODUO -> dark ? 0x29ff4d79 : 0x16e11d48;
                 case DOUYIN -> dark ? 0x2425d8f5 : 0x160ea5e9;
+                case DOUYIN_MALL -> dark ? 0x24f472b6 : 0x16db2777;
                 case JINGDONG -> dark ? 0x29ff4d42 : 0x16e1251b;
                 case MAICAI -> dark ? 0x244ade80 : 0x1616a34a;
             };
